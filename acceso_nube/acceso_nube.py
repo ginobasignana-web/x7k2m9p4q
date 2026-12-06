@@ -86,7 +86,21 @@ def main():
     fuente = Path(_fn).resolve() if _fn else RAIZ / cfg.get("fuente_nube", "liga_argentina_analytics.html")
     if not fuente.exists(): log(f"[{cid}] ERROR: no existe {fuente.name} en el repositorio"); sys.exit(2)
     html0 = fuente.read_bytes()
-    if len(html0) < 2_000_000 or b"const DATA" not in html0: log(f"[{cid}] ERROR: el HTML de origen no parece válido ({len(html0)} bytes); no se publica"); sys.exit(3)
+    # EL MINIMO Y LA MARCA SALEN DEL CONFIG, no estan clavados. Estaban pensados
+    # para el tablero de liga: pesa megas y lleva `const DATA`. Una pagina de
+    # LINCE pesa 233 KB y lleva los cortes en `cortes-embebidos`, asi que el
+    # control clavado la rechazaba. No se saca el control -esta para no publicar
+    # un archivo cortado, que es exactamente lo que no se puede dejar pasar- se
+    # mueve al cliente. Sin las claves en el config, los valores son los de
+    # siempre, asi que La Union no cambia en nada.
+    minimo = int(cfg.get("minimo_bytes", 2_000_000))
+    marca  = cfg.get("marca", "const DATA").encode("utf-8")
+    # Y que el archivo este COMPLETO. Esto no es configurable y es lo que de
+    # verdad atrapa una descarga cortada: el minimo de bytes lo hacia de
+    # casualidad, porque la marca aparece arriba. Probado: los cinco tableros y
+    # la pagina de LINCE terminan todos en </html>.
+    completo = html0.rstrip().endswith(b"</html>")
+    if len(html0) < minimo or marca not in html0 or not completo: log(f"[{cid}] ERROR: el origen no parece válido ({len(html0)} bytes, mínimo {minimo}, busco {marca.decode()}, completo={completo}); no se publica"); sys.exit(3)
     ts = fecha_datos(html0)
     if ts is None:
         r = subprocess.run(["git", "-C", str(fuente.parent), "log", "-1", "--format=%ct", "--", fuente.name], capture_output=True, text=True)

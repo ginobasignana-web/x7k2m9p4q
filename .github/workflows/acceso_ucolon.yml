@@ -60,8 +60,19 @@ jobs:
             if [ ! -f "$F" ]; then
               echo "::error::[$cid] no existe $F en el repo privado"; falto=1; continue
             fi
-            if ! grep -q "const DATA" "$F"; then
-              echo "::error::[$cid] $F no tiene const DATA: el repo privado tiene la version cifrada, no el tablero"; falto=1; continue
+            # La marca sale del config igual que la fuente y la clave. Estaba
+            # clavada en "const DATA", que es del tablero de liga: una pagina de
+            # LINCE lleva otra y este grep la rechazaba antes de que el script
+            # pudiera opinar.
+            MARCA=$(python3 acceso_nube/datos_cliente.py "$cid" marca)
+            # -F porque la marca es texto, no regex: un `-` o un `.` adentro no
+            # tiene que cambiar que busca. Y si MARCA sale vacia, `grep -q ""`
+            # aceptaria CUALQUIER archivo: el control se caeria sin avisar.
+            if [ -z "$MARCA" ]; then
+              echo "::error::[$cid] no pude leer la marca del config"; falto=1; continue
+            fi
+            if ! grep -qF -- "$MARCA" "$F"; then
+              echo "::error::[$cid] $F no tiene '$MARCA': el repo privado tiene la version cifrada, no el origen"; falto=1; continue
             fi
             clave=$(python3 acceso_nube/datos_cliente.py "$cid" clave)
             if [ -z "$clave" ]; then
