@@ -2,8 +2,34 @@
 # renombrarlo pierde el historial de corridas de este workflow.
 name: Acceso privado - clientes
 on:
-  # El disparador por push de liga_argentina_analytics.html se saco a proposito:
-  # la fuente ya no esta en este repo, asi que ese push no significa nada.
+  # EL DISPARADOR POR PUSH VUELVE, Y EL MOTIVO POR EL QUE SE SACO ESTABA MAL.
+  #
+  # El 16/11 se saco con este argumento: "la fuente ya no esta en este repo, asi
+  # que ese push no significa nada". La primera mitad es cierta -lo que se empuja
+  # aca es el tablero CIFRADO, no la fuente- pero la conclusion no se sigue. El
+  # EVENTO sigue significando exactamente lo que hace falta: publicar_la.sh y
+  # publicar_ln.sh empujan el tablero cifrado a ESTE repo y la fuente en claro al
+  # repo privado EN EL MISMO PASO, asi que un push de estos dos archivos es la
+  # señal de que hay datos nuevos para cifrar. Se tiro una señal buena por una
+  # observacion correcta sobre el rol del archivo.
+  #
+  # Lo que costo sacarlo, medido el 05/12/2026: el cron entrega 1 a 4 corridas de
+  # las 48 que pide -nunca hizo el trabajo, lo tapaba este push- y el atraso de
+  # la pagina del cliente paso de 0,5 h de mediana a 6,6 h, con 18,3 h en el peor
+  # caso. "Dentro de 1 hora" cayo del 90% al 16%.
+  #
+  # NO HAY BUCLE: este workflow commitea solo `acc` y `.acceso_estado`
+  # (git add -A acc .acceso_estado), y el filtro de paths de abajo no los incluye.
+  #
+  # POR QUE POR PUSH Y NO POR API: se probo con gh workflow run desde el pipeline
+  # y da HTTP 403 "Resource not accessible by personal access token", porque
+  # PAGES_TOKEN tiene permiso de contenido pero no de Actions. El push no necesita
+  # ningun permiso nuevo ni ninguna llamada a la API, y llega en el mismo instante.
+  push:
+    branches: [main]
+    paths:
+      - 'index.html'
+      - 'liga_argentina_analytics.html'
   schedule:
     - cron: '7,37 * * * *'
   workflow_dispatch:
