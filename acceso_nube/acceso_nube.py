@@ -40,8 +40,16 @@ def fecha_datos(b):
         if ts <= lim: c.append(ts)
     return max(c) if c else None
 
-def sello(html, ts):
-    txt = f"Datos actualizados: {hora_art(ts):%d/%m/%Y %H:%M} (hora de Argentina)"
+def sello(html, ts, rotulo="Datos actualizados"):
+    # El rotulo sale del config y por defecto es el de siempre, asi que los
+    # tableros de liga no cambian ni un byte. Para un PARTIDO de LINCE "Datos
+    # actualizados" es la misma promesa falsa que se saco del mensaje al club
+    # el 07/12/2026: un analisis de un partido no se actualiza, y esa fecha es
+    # cuando se publico, no la del partido.
+    # TIENE QUE DECIR LO MISMO EN LOS DOS LADOS: la Mac y la nube publican
+    # sobre el MISMO archivo, asi que dos rotulos distintos harian que el sello
+    # se pise en cada corrida y el archivo cambiara solo.
+    txt = f"{rotulo}: {hora_art(ts):%d/%m/%Y %H:%M} (hora de Argentina)"
     div = ('<div id="bg-sello" style="position:fixed;right:10px;bottom:8px;z-index:2147483000;font:600 11px/1.2 Barlow,Arial,sans-serif;'
            'letter-spacing:.04em;color:#c8a74d;background:rgba(7,16,31,.9);border:1px solid rgba(200,167,77,.45);padding:5px 9px;'
            'border-radius:6px;pointer-events:none">' + txt + '</div>').encode("utf-8")
@@ -110,7 +118,7 @@ def main():
         log(f"[{cid}] sin novedades (datos del {hora_art(ts):%d/%m/%Y %H:%M})"); return
     if est.get("datos_ts") and ts < est["datos_ts"] - 60 and destino.exists():
         log(f"[{cid}] el origen trae datos MÁS VIEJOS ({hora_art(ts):%d/%m %H:%M}) que lo publicado ({hora_art(est['datos_ts']):%d/%m %H:%M}): no se retrocede"); return
-    html = sello(html0, ts)
+    html = sello(html0, ts, cfg.get("sello") or "Datos actualizados")
     payload = cifrar(html, clave, cfg["vence"])
     if hashlib.sha256(descifrar(payload, clave, cfg["vence"])).hexdigest() != hashlib.sha256(html).hexdigest():
         log(f"[{cid}] ERROR: la verificación del cifrado falló"); sys.exit(4)
