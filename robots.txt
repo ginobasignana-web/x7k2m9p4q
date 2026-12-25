@@ -1,0 +1,19 @@
+# BASINGAME
+#
+# De este sitio se busca en Google una sola cosa: la vidriera, que es la que
+# vende. /noticias/ vivia aca y el 24/12/2026 se mudo al repo de la web
+# -basingame-web-, para quedar dentro del sitio y enlazada desde su menu; su
+# sitemap se anuncia alla. Todo lo demas se cobra -los tableros de cada cliente, el
+# Editor, el visor que abre el jugador- y no tiene por que aparecer en una
+# busqueda: a cada uno se llega por el link que Gino manda, y cada uno lleva
+# ademas su propio noindex adentro.
+#
+# Allow va primero porque gana el patron mas largo, no el primero que aparece:
+# escrito al reves, el Disallow de abajo se llevaria puesta a la vidriera.
+
+User-agent: *
+Allow: /vidriera.html
+Allow: /escudos/
+Disallow: /
+
+Sitemap: https://ginobasignana-web.github.io/x7k2m9p4q/sitemap.xml

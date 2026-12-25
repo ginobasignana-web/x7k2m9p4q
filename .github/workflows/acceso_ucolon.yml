@@ -1,0 +1,122 @@
+# El archivo se sigue llamando acceso_ucolon.yml a proposito:
+# renombrarlo pierde el historial de corridas de este workflow.
+name: Acceso privado - clientes
+on:
+  # EL DISPARADOR POR PUSH VUELVE, Y EL MOTIVO POR EL QUE SE SACO ESTABA MAL.
+  #
+  # El 16/11 se saco con este argumento: "la fuente ya no esta en este repo, asi
+  # que ese push no significa nada". La primera mitad es cierta -lo que se empuja
+  # aca es el tablero CIFRADO, no la fuente- pero la conclusion no se sigue. El
+  # EVENTO sigue significando exactamente lo que hace falta: publicar_la.sh y
+  # publicar_ln.sh empujan el tablero cifrado a ESTE repo y la fuente en claro al
+  # repo privado EN EL MISMO PASO, asi que un push de estos dos archivos es la
+  # señal de que hay datos nuevos para cifrar. Se tiro una señal buena por una
+  # observacion correcta sobre el rol del archivo.
+  #
+  # Lo que costo sacarlo, medido el 05/12/2026: el cron entrega 1 a 4 corridas de
+  # las 48 que pide -nunca hizo el trabajo, lo tapaba este push- y el atraso de
+  # la pagina del cliente paso de 0,5 h de mediana a 6,6 h, con 18,3 h en el peor
+  # caso. "Dentro de 1 hora" cayo del 90% al 16%.
+  #
+  # NO HAY BUCLE: este workflow commitea solo `acc` y `.acceso_estado`
+  # (git add -A acc .acceso_estado), y el filtro de paths de abajo no los incluye.
+  #
+  # POR QUE POR PUSH Y NO POR API: se probo con gh workflow run desde el pipeline
+  # y da HTTP 403 "Resource not accessible by personal access token", porque
+  # PAGES_TOKEN tiene permiso de contenido pero no de Actions. El push no necesita
+  # ningun permiso nuevo ni ninguna llamada a la API, y llega en el mismo instante.
+  push:
+    branches: [main]
+    paths:
+      - 'index.html'
+      - 'liga_argentina_analytics.html'
+  schedule:
+    - cron: '7,37 * * * *'
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: acceso-ucolon
+  cancel-in-progress: false
+jobs:
+  acceso:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      # La materia prima (el tablero en claro) vive en el repo PRIVADO. Antes se
+      # leia de este repo publico, y eso obligaba a dejar el tablero completo del
+      # cliente a la vista de cualquiera. El token es de solo lectura y solo para
+      # ese repo.
+      - uses: actions/checkout@v4
+        with:
+          repository: ginobasignana-web/p4q8r2n7k-
+          token: ${{ secrets.FUENTE_PRIVADA_TOKEN }}
+          path: _fuente
+          fetch-depth: 1
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install cryptography
+      # UN PASO PARA TODOS LOS CLIENTES. Antes esto era una linea clavada a
+      # ucolon, asi que un cliente nuevo obligaba a editar este archivo justo
+      # en el momento de una venta. Ahora recorre los configs: dar de alta un
+      # cliente es escribir su JSON y actualizar el secreto, nada mas.
+      #
+      # La clave sale del mapa ACCESOS_CLAVES; si falta o viene mal se cae al
+      # secreto viejo por cliente, asi el que paga no se cae por un cambio.
+      # La fuente sale del config, porque cada liga tiene su archivo en el repo
+      # privado. Las dos cosas las resuelve acceso_nube/datos_cliente.py, que se
+      # puede probar suelto; antes esto habria sido python anidado adentro de un
+      # bucle de shell, que es donde se cuelan los errores de escapado.
+      - name: Armar los accesos
+        env:
+          ACCESOS_CLAVES: ${{ secrets.ACCESOS_CLAVES }}
+          ACCESO_UCOLON_CLAVE: ${{ secrets.ACCESO_UCOLON_CLAVE }}
+        run: |
+          falto=0
+          hubo=0
+          for cfg in acceso_nube/clientes/*.json; do
+            [ -f "$cfg" ] || continue
+            hubo=1
+            cid=$(basename "$cfg" .json)
+            F="_fuente/$(python3 acceso_nube/datos_cliente.py "$cid" fuente)"
+            if [ ! -f "$F" ]; then
+              echo "::error::[$cid] no existe $F en el repo privado"; falto=1; continue
+            fi
+            # La marca sale del config igual que la fuente y la clave. Estaba
+            # clavada en "const DATA", que es del tablero de liga: una pagina de
+            # LINCE lleva otra y este grep la rechazaba antes de que el script
+            # pudiera opinar.
+            MARCA=$(python3 acceso_nube/datos_cliente.py "$cid" marca)
+            # -F porque la marca es texto, no regex: un `-` o un `.` adentro no
+            # tiene que cambiar que busca. Y si MARCA sale vacia, `grep -q ""`
+            # aceptaria CUALQUIER archivo: el control se caeria sin avisar.
+            if [ -z "$MARCA" ]; then
+              echo "::error::[$cid] no pude leer la marca del config"; falto=1; continue
+            fi
+            if ! grep -qF -- "$MARCA" "$F"; then
+              echo "::error::[$cid] $F no tiene '$MARCA': el repo privado tiene la version cifrada, no el origen"; falto=1; continue
+            fi
+            clave=$(python3 acceso_nube/datos_cliente.py "$cid" clave)
+            if [ -z "$clave" ]; then
+              echo "::error::[$cid] no hay clave: agregala con alta_cliente.py --sincronizar-secreto"; falto=1; continue
+            fi
+            echo "[$cid] fuente $F, $(wc -c < "$F") bytes"
+            ACCESO_CLAVE="$clave" FUENTE_NUBE="$F" python3 acceso_nube/acceso_nube.py "$cid" \
+              || { echo "::error::[$cid] acceso_nube.py fallo"; falto=1; }
+          done
+          [ "$hubo" = "1" ] || { echo "::error::no hay ningun cliente configurado"; exit 1; }
+          # Un cliente roto no tapa a los otros, pero la corrida queda en rojo.
+          [ "$falto" = "0" ]
+      - name: Publicar
+        run: |
+          git config user.name "BASINGAME acceso"
+          git config user.email "acceso@basingame.local"
+          git add -A acc .acceso_estado
+          if git diff --cached --quiet; then echo "Sin cambios para publicar"; else
+            git commit -q -m "acceso ucolon (nube): actualizacion"
+            for i in 1 2 3 4; do git pull --rebase -q && git push -q && break; sleep $((i*5)); done
+          fi
